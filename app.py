@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import sys
+import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -415,9 +417,118 @@ def _normalize_to_rgba(colors: np.ndarray, count: int) -> np.ndarray:
     return colors
 
 
+def _extract_bracket_block(text: str, key: str) -> Optional[str]:
+    pattern = re.compile(rf"{re.escape(key)}\s*\[([^\]]+)\]", flags=re.IGNORECASE | re.DOTALL)
+    match = pattern.search(text)
+    return match.group(1) if match else None
+
+
+def _parse_float_list(text: str) -> List[float]:
+    return [float(x) for x in re.findall(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", text)]
+
+
+def _parse_int_list(text: str) -> List[int]:
+    return [int(x) for x in re.findall(r"-?\d+", text)]
+
+
+def _triangulate_faces(raw_faces: List[List[int]]) -> np.ndarray:
+    tris: List[List[int]] = []
+    for face in raw_faces:
+        if len(face) < 3:
+            continue
+        for i in range(1, len(face) - 1):
+            tris.append([face[0], face[i], face[i + 1]])
+    return np.asarray(tris, dtype=np.int32)
+
+
+def load_vrml2_mesh(path: str) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    text = Path(path).read_text(encoding="utf-8", errors="ignore")
+    if "VRML V2.0" not in text.upper():
+        raise ValueError("Файл не выглядит как VRML 2.0")
+
+    points_block = _extract_bracket_block(text, "point")
+    coord_index_block = _extract_bracket_block(text, "coordIndex")
+    if not points_block or not coord_index_block:
+        raise ValueError("VRML 2.0: не найдены point/coordIndex")
+
+    point_values = _parse_float_list(points_block)
+    if len(point_values) % 3 != 0:
+        raise ValueError("VRML 2.0: некорректный список координат point")
+    vertices = np.asarray(point_values, dtype=np.float32).reshape((-1, 3))
+
+    coord_index_values = _parse_int_list(coord_index_block)
+    raw_faces: List[List[int]] = []
+    current: List[int] = []
+    for idx in coord_index_values:
+        if idx == -1:
+            if current:
+                raw_faces.append(current)
+                current = []
+        else:
+            current.append(idx)
+    if current:
+        raw_faces.append(current)
+
+    faces = _triangulate_faces(raw_faces)
+    if faces.size == 0:
+        raise ValueError("VRML 2.0: нет граней после триангуляции")
+
+    color_block = _extract_bracket_block(text, "color")
+    color_per_vertex = "colorPerVertex FALSE" not in text
+    color_index_block = _extract_bracket_block(text, "colorIndex")
+
+    if not color_block:
+        colors = _normalize_to_rgba(np.empty((0, 4), dtype=np.uint8), faces.shape[0])
+        return vertices, faces, colors, np.array([vertices.min(axis=0), vertices.max(axis=0)])
+
+    color_values = _parse_float_list(color_block)
+    color_triplets = np.asarray(color_values, dtype=np.float32).reshape((-1, 3))
+    rgba = _normalize_to_rgba(color_triplets, color_triplets.shape[0])
+
+    if color_per_vertex:
+        if rgba.shape[0] < vertices.shape[0]:
+            pad = np.tile(rgba[-1:], (vertices.shape[0] - rgba.shape[0], 1))
+            rgba = np.vstack([rgba, pad])
+        vertex_rgba = rgba[: vertices.shape[0]]
+        colors = np.mean(vertex_rgba[faces], axis=1).astype(np.uint8)
+    else:
+        if color_index_block:
+            cidx_all = _parse_int_list(color_index_block)
+            face_color_ids = [x for x in cidx_all if x >= 0]
+        else:
+            face_color_ids = list(range(len(raw_faces)))
+
+        tri_colors: List[np.ndarray] = []
+        tri_count = 0
+        for face_i, face in enumerate(raw_faces):
+            if len(face) < 3:
+                continue
+            color_id = face_color_ids[face_i] if face_i < len(face_color_ids) else face_i
+            color_id = int(np.clip(color_id, 0, rgba.shape[0] - 1))
+            face_tri_count = len(face) - 2
+            tri_colors.extend([rgba[color_id]] * face_tri_count)
+            tri_count += face_tri_count
+
+        if tri_count != faces.shape[0]:
+            tri_colors = [rgba[0]] * faces.shape[0]
+        colors = np.asarray(tri_colors, dtype=np.uint8)
+
+    bounds = np.array([vertices.min(axis=0), vertices.max(axis=0)], dtype=np.float32)
+    return vertices, faces, colors, bounds
+
+
 def load_facet_model(
     path: str,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, List[ColorKey], tuple[np.ndarray, np.ndarray]]:
+    suffix = Path(path).suffix.lower()
+    if suffix in {".wrl", ".vrml"}:
+        try:
+            vertices, faces, colors, bounds = load_vrml2_mesh(path)
+            unique = [tuple(row.tolist()) for row in np.unique(colors, axis=0)]
+            return vertices, faces, colors.astype(np.float32) / 255.0, unique, (bounds[0], bounds[1])
+        except Exception:
+            pass
+
     mesh = trimesh.load_mesh(path, force="mesh")
     if isinstance(mesh, trimesh.Scene):
         mesh = trimesh.util.concatenate(tuple(mesh.geometry.values()))
