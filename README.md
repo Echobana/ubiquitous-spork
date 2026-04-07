@@ -2,6 +2,8 @@
 
 Кросс-платформенное GUI-приложение на **Python + Qt (PySide6)** для работы с OBJ/WRL/VRML и другими фасеточными форматами (при условии, что `trimesh` умеет их прочитать).
 
+> Для 3D-визуализации через `pyqtgraph.opengl` также требуется `PyOpenGL` (добавлен в `requirements.txt`).
+
 ## Что умеет
 
 - Открывать файлы `*.obj`, `*.wrl`, `*.vrml`, `*.ply`, `*.stl`.
@@ -29,6 +31,8 @@ source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python app.py
 ```
+
+Если видите ошибку `ModuleNotFoundError: No module named 'OpenGL'`, значит не установился `PyOpenGL`; повторно выполните установку зависимостей из `requirements.txt`.
 
 ## Установка на ПК **без доступа в интернет**
 
