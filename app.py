@@ -22,7 +22,8 @@ class ColorRow:
 @dataclass
 class BlockOptions:
     enabled: bool
-    size: Tuple[float, float, float]
+    point_1: Tuple[float, float, float]
+    point_2: Tuple[float, float, float]
     space_step: float
 
 
@@ -110,13 +111,16 @@ class ControlPanel(QtWidgets.QGroupBox):
         self.draw_block_checkbox = QtWidgets.QCheckBox("Отрисовывать блок")
         self.draw_block_checkbox.setChecked(True)
 
-        self.size_x = QtWidgets.QDoubleSpinBox()
-        self.size_y = QtWidgets.QDoubleSpinBox()
-        self.size_z = QtWidgets.QDoubleSpinBox()
+        self.p1_x = QtWidgets.QDoubleSpinBox()
+        self.p1_y = QtWidgets.QDoubleSpinBox()
+        self.p1_z = QtWidgets.QDoubleSpinBox()
+        self.p2_x = QtWidgets.QDoubleSpinBox()
+        self.p2_y = QtWidgets.QDoubleSpinBox()
+        self.p2_z = QtWidgets.QDoubleSpinBox()
         self.space_step = QtWidgets.QDoubleSpinBox()
 
-        for spin in (self.size_x, self.size_y, self.size_z):
-            spin.setRange(0.001, 1e6)
+        for spin in (self.p1_x, self.p1_y, self.p1_z, self.p2_x, self.p2_y, self.p2_z):
+            spin.setRange(-1e6, 1e6)
             spin.setDecimals(3)
             spin.setSingleStep(0.1)
         self.space_step.setRange(0.0001, 1e6)
@@ -125,14 +129,20 @@ class ControlPanel(QtWidgets.QGroupBox):
         self.space_step.setValue(1.0)
 
         block_layout.addWidget(self.draw_block_checkbox, 0, 0, 1, 2)
-        block_layout.addWidget(QtWidgets.QLabel("Размер X"), 1, 0)
-        block_layout.addWidget(self.size_x, 1, 1)
-        block_layout.addWidget(QtWidgets.QLabel("Размер Y"), 2, 0)
-        block_layout.addWidget(self.size_y, 2, 1)
-        block_layout.addWidget(QtWidgets.QLabel("Размер Z"), 3, 0)
-        block_layout.addWidget(self.size_z, 3, 1)
-        block_layout.addWidget(QtWidgets.QLabel("SpaceStep"), 4, 0)
-        block_layout.addWidget(self.space_step, 4, 1)
+        block_layout.addWidget(QtWidgets.QLabel("Point1 X"), 1, 0)
+        block_layout.addWidget(self.p1_x, 1, 1)
+        block_layout.addWidget(QtWidgets.QLabel("Point1 Y"), 2, 0)
+        block_layout.addWidget(self.p1_y, 2, 1)
+        block_layout.addWidget(QtWidgets.QLabel("Point1 Z"), 3, 0)
+        block_layout.addWidget(self.p1_z, 3, 1)
+        block_layout.addWidget(QtWidgets.QLabel("Point2 X"), 4, 0)
+        block_layout.addWidget(self.p2_x, 4, 1)
+        block_layout.addWidget(QtWidgets.QLabel("Point2 Y"), 5, 0)
+        block_layout.addWidget(self.p2_y, 5, 1)
+        block_layout.addWidget(QtWidgets.QLabel("Point2 Z"), 6, 0)
+        block_layout.addWidget(self.p2_z, 6, 1)
+        block_layout.addWidget(QtWidgets.QLabel("SpaceStep"), 7, 0)
+        block_layout.addWidget(self.space_step, 7, 1)
 
         self._layout.addWidget(block_group)
 
@@ -141,30 +151,44 @@ class ControlPanel(QtWidgets.QGroupBox):
         self.btn_stop.clicked.connect(self.stop_requested.emit)
 
         self.draw_block_checkbox.toggled.connect(self._emit_block_options)
-        self.size_x.valueChanged.connect(self._emit_block_options)
-        self.size_y.valueChanged.connect(self._emit_block_options)
-        self.size_z.valueChanged.connect(self._emit_block_options)
+        self.p1_x.valueChanged.connect(self._emit_block_options)
+        self.p1_y.valueChanged.connect(self._emit_block_options)
+        self.p1_z.valueChanged.connect(self._emit_block_options)
+        self.p2_x.valueChanged.connect(self._emit_block_options)
+        self.p2_y.valueChanged.connect(self._emit_block_options)
+        self.p2_z.valueChanged.connect(self._emit_block_options)
         self.space_step.valueChanged.connect(self._emit_block_options)
 
         self.mapping_provider: Callable[[], Dict[ColorKey, str]] = lambda: {}
 
-    def set_block_defaults(self, size_xyz: Tuple[float, float, float]) -> None:
-        for spin, value in zip((self.size_x, self.size_y, self.size_z), size_xyz):
+    def set_block_defaults(
+        self, point_1: Tuple[float, float, float], point_2: Tuple[float, float, float]
+    ) -> None:
+        for spin, value in zip((self.p1_x, self.p1_y, self.p1_z), point_1):
             with QtCore.QSignalBlocker(spin):
-                spin.setValue(float(max(value, 0.001)))
+                spin.setValue(float(value))
+        for spin, value in zip((self.p2_x, self.p2_y, self.p2_z), point_2):
+            with QtCore.QSignalBlocker(spin):
+                spin.setValue(float(value))
         self._emit_block_options()
 
     def current_block_options(self) -> BlockOptions:
         return BlockOptions(
             enabled=self.draw_block_checkbox.isChecked(),
-            size=(self.size_x.value(), self.size_y.value(), self.size_z.value()),
+            point_1=(self.p1_x.value(), self.p1_y.value(), self.p1_z.value()),
+            point_2=(self.p2_x.value(), self.p2_y.value(), self.p2_z.value()),
             space_step=self.space_step.value(),
         )
 
     def _emit_block_options(self) -> None:
         state = self.current_block_options()
         self.block_options_changed.emit(
-            {"enabled": state.enabled, "size": state.size, "space_step": state.space_step}
+            {
+                "enabled": state.enabled,
+                "point_1": state.point_1,
+                "point_2": state.point_2,
+                "space_step": state.space_step,
+            }
         )
 
     def _on_generate(self) -> None:
@@ -174,20 +198,21 @@ class ControlPanel(QtWidgets.QGroupBox):
         self.solve_requested.emit(self.mapping_provider())
 
 
-def build_box_segments(center: np.ndarray, size: np.ndarray) -> np.ndarray:
-    hx, hy, hz = size / 2.0
-    cx, cy, cz = center
-
+def build_box_segments(point_1: np.ndarray, point_2: np.ndarray) -> np.ndarray:
+    bmin = np.minimum(point_1, point_2)
+    bmax = np.maximum(point_1, point_2)
+    x0, y0, z0 = bmin
+    x1, y1, z1 = bmax
     corners = np.array(
         [
-            [cx - hx, cy - hy, cz - hz],
-            [cx + hx, cy - hy, cz - hz],
-            [cx + hx, cy + hy, cz - hz],
-            [cx - hx, cy + hy, cz - hz],
-            [cx - hx, cy - hy, cz + hz],
-            [cx + hx, cy - hy, cz + hz],
-            [cx + hx, cy + hy, cz + hz],
-            [cx - hx, cy + hy, cz + hz],
+            [x0, y0, z0],
+            [x1, y0, z0],
+            [x1, y1, z0],
+            [x0, y1, z0],
+            [x0, y0, z1],
+            [x1, y0, z1],
+            [x1, y1, z1],
+            [x0, y1, z1],
         ],
         dtype=np.float32,
     )
@@ -213,6 +238,7 @@ class MeshViewer(QtWidgets.QWidget):
 
         self.view = gl.GLViewWidget()
         self.view.setCameraPosition(distance=5)
+        self.view.opts["fov"] = 20
         self.view.opts["center"] = QtGui.QVector3D(0, 0, 0)
 
         self.axis = gl.GLAxisItem()
@@ -246,7 +272,7 @@ class MeshViewer(QtWidgets.QWidget):
         )
         self.view.addItem(self.mesh_item)
 
-    def set_box(self, center: np.ndarray, size_xyz: np.ndarray, visible: bool) -> None:
+    def set_box(self, point_1: np.ndarray, point_2: np.ndarray, visible: bool) -> None:
         if self.box_item:
             self.view.removeItem(self.box_item)
             self.box_item = None
@@ -254,7 +280,7 @@ class MeshViewer(QtWidgets.QWidget):
         if not visible:
             return
 
-        points = build_box_segments(center=center, size=size_xyz)
+        points = build_box_segments(point_1=point_1, point_2=point_2)
         self.box_item = gl.GLLinePlotItem(
             pos=points,
             color=(1.0, 0.2, 0.2, 1.0),
@@ -271,8 +297,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setWindowTitle("Facet Color Tool")
         self.resize(1300, 800)
 
-        self.current_center = np.array([0.0, 0.0, 0.0], dtype=np.float32)
-        self.current_size = np.array([1.0, 1.0, 1.0], dtype=np.float32)
+        self.current_min = np.array([-0.5, -0.5, -0.5], dtype=np.float32)
+        self.current_max = np.array([0.5, 0.5, 0.5], dtype=np.float32)
 
         central = QtWidgets.QWidget()
         root_layout = QtWidgets.QHBoxLayout(central)
@@ -309,7 +335,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.control_panel.stop_requested.connect(self.on_stop_requested)
         self.control_panel.block_options_changed.connect(self.on_block_options_changed)
 
-        self.control_panel.set_block_defaults((1.0, 1.0, 1.0))
+        self.control_panel.set_block_defaults(
+            tuple(float(v) for v in self.current_min),
+            tuple(float(v) for v in self.current_max),
+        )
 
     def append_log(self, text: str) -> None:
         self.log.appendPlainText(text)
@@ -324,11 +353,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.append_log("[stop] called")
 
     def on_block_options_changed(self, payload: dict) -> None:
-        size = np.array(payload["size"], dtype=np.float32)
+        point_1 = np.array(payload["point_1"], dtype=np.float32)
+        point_2 = np.array(payload["point_2"], dtype=np.float32)
         enabled = bool(payload["enabled"])
         space_step = float(payload["space_step"])
-        self.current_size = size
-        self.viewer.set_box(self.current_center, size, enabled)
+        self.current_min = np.minimum(point_1, point_2)
+        self.current_max = np.maximum(point_1, point_2)
+        self.viewer.set_box(self.current_min, self.current_max, enabled)
+        size = self.current_max - self.current_min
         self.append_log(
             f"[block] enabled={enabled} size={tuple(float(v) for v in size)} space_step={space_step}"
         )
@@ -353,10 +385,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.colors_panel.set_colors(unique_colors)
 
         bounds_min, bounds_max = bounds
-        self.current_center = (bounds_min + bounds_max) / 2.0
-        default_size = np.maximum(bounds_max - bounds_min, np.array([0.001, 0.001, 0.001]))
-        self.current_size = default_size.astype(np.float32)
-        self.control_panel.set_block_defaults(tuple(float(v) for v in self.current_size))
+        self.current_min = bounds_min.astype(np.float32)
+        self.current_max = bounds_max.astype(np.float32)
+        self.control_panel.set_block_defaults(
+            tuple(float(v) for v in self.current_min),
+            tuple(float(v) for v in self.current_max),
+        )
 
         self.append_log(f"Loaded: {path}")
 
